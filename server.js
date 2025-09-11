@@ -17,7 +17,9 @@ const rooms = new Map();
 const users = new Map();
 
 // Room structure: { id, name, messages: [], users: Set() }
+// Room structure: { id, name, messages: [], users: Set(), admin: string, userList: Map() }
 // Message structure: { id, userId, username, content, timestamp, roomId, edited: boolean, editedAt?: string, replyTo?: string, hiddenFor?: Set() }
+// UserList structure: Map<socketId, { username, joinedAt }>
 
 io.on('connection', (socket) => {
   console.log('User connected:', socket.id);
@@ -28,7 +30,9 @@ io.on('connection', (socket) => {
       id: roomId,
       name: data.roomName || `Room ${roomId}`,
       messages: [],
-      users: new Set()
+      users: new Set(),
+      admin: socket.id,
+      userList: new Map()
     };
     
     rooms.set(roomId, room);
@@ -62,18 +66,35 @@ io.on('connection', (socket) => {
     // Join new room
     socket.join(roomId);
     room.users.add(socket.id);
+    room.userList.set(socket.id, {
+      username,
+      joinedAt: new Date().toISOString()
+    });
     users.set(socket.id, { username, roomId });
 
     socket.emit('join-success', { 
       roomId, 
       roomName: room.name,
       messages: room.messages.filter(msg => !msg.hiddenFor || !msg.hiddenFor.has(socket.id)),
-      userCount: room.users.size
+      userCount: room.users.size,
+      isAdmin: room.admin === socket.id,
+      userList: Array.from(room.userList.entries()).map(([id, data]) => ({
+        id,
+        username: data.username,
+        joinedAt: data.joinedAt,
+        isAdmin: room.admin === id
+      }))
     });
 
     socket.to(roomId).emit('user-joined', { 
       username,
-      userCount: room.users.size 
+      userCount: room.users.size,
+      userList: Array.from(room.userList.entries()).map(([id, data]) => ({
+        id,
+        username: data.username,
+        joinedAt: data.joinedAt,
+        isAdmin: room.admin === id
+      }))
     });
 
     console.log(`${username} joined room: ${roomId}`);
@@ -171,21 +192,101 @@ io.on('connection', (socket) => {
     });
   });
 
+  socket.on('get-room-info', () => {
+    const user = users.get(socket.id);
+    if (!user) return;
+
+    const room = rooms.get(user.roomId);
+    if (!room) return;
+
+    socket.emit('room-info', {
+      roomId: room.id,
+      roomName: room.name,
+      userCount: room.users.size,
+      isAdmin: room.admin === socket.id,
+      userList: Array.from(room.userList.entries()).map(([id, data]) => ({
+        id,
+        username: data.username,
+        joinedAt: data.joinedAt,
+        isAdmin: room.admin === id
+      }))
+    });
+  });
+
+  socket.on('kick-user', (data) => {
+    const user = users.get(socket.id);
+    if (!user) return;
+
+    const room = rooms.get(user.roomId);
+    if (!room || room.admin !== socket.id) return;
+
+    const targetSocket = data.userId;
+    if (targetSocket === socket.id) return; // Can't kick yourself
+
+    // Remove user from room
+    room.users.delete(targetSocket);
+    room.userList.delete(targetSocket);
+    
+    // Notify the kicked user
+    io.to(targetSocket).emit('kicked-from-room', {
+      roomName: room.name,
+      kickedBy: user.username
+    });
+
+    // Force disconnect from room
+    const kickedSocket = io.sockets.sockets.get(targetSocket);
+    if (kickedSocket) {
+      kickedSocket.leave(user.roomId);
+    }
+
+    // Clean up user data
+    users.delete(targetSocket);
+
+    // Notify remaining users
+    const kickedUser = room.userList.get(targetSocket);
+    socket.to(user.roomId).emit('user-kicked', {
+      username: kickedUser?.username || 'Unknown',
+      kickedBy: user.username,
+      userCount: room.users.size,
+      userList: Array.from(room.userList.entries()).map(([id, data]) => ({
+        id,
+        username: data.username,
+        joinedAt: data.joinedAt,
+        isAdmin: room.admin === id
+      }))
+    });
+  });
+
   socket.on('disconnect', () => {
     const user = users.get(socket.id);
     if (user) {
       const room = rooms.get(user.roomId);
       if (room) {
         room.users.delete(socket.id);
+        room.userList.delete(socket.id);
         socket.to(user.roomId).emit('user-left', {
           username: user.username,
-          userCount: room.users.size
+          userCount: room.users.size,
+          userList: Array.from(room.userList.entries()).map(([id, data]) => ({
+            id,
+            username: data.username,
+            joinedAt: data.joinedAt,
+            isAdmin: room.admin === id
+          }))
         });
 
         // Clean up empty rooms
         if (room.users.size === 0) {
           rooms.delete(user.roomId);
           console.log(`Room ${user.roomId} deleted (empty)`);
+        } else if (room.admin === socket.id && room.users.size > 0) {
+          // Transfer admin to next user if admin leaves
+          const nextAdmin = Array.from(room.users)[0];
+          room.admin = nextAdmin;
+          socket.to(user.roomId).emit('admin-changed', {
+            newAdminId: nextAdmin,
+            newAdminUsername: room.userList.get(nextAdmin)?.username || 'Unknown'
+          });
         }
       }
       users.delete(socket.id);
