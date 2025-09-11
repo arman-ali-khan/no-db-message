@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { Send, Users, MessageCircle, Plus, LogIn, User, Edit3, Trash2, Reply, Check, X, MoreVertical, UserX, History, Clock, Info, Share2, Crown, UserMinus, Copy, CheckCircle, Image, Paperclip } from 'lucide-react';
+import { ImageZoom } from './components/ImageZoom';
 
 interface Message {
   id: string;
@@ -15,6 +16,8 @@ interface Message {
   type?: 'text' | 'image';
   imageUrl?: string;
   fileName?: string;
+  fileSize?: number;
+  fileType?: string;
 }
 
 interface User {
@@ -57,6 +60,7 @@ function App() {
   const [storedRooms, setStoredRooms] = useState<StoredRoom[]>([]);
   const [showRoomInfo, setShowRoomInfo] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [zoomedImage, setZoomedImage] = useState<{ url: string; fileName?: string } | null>(null);
   const [roomUsers, setRoomUsers] = useState<RoomUser[]>([]);
   const [shareMessage, setShareMessage] = useState('');
   const [showShareDialog, setShowShareDialog] = useState(false);
@@ -304,13 +308,24 @@ function App() {
 
     if (selectedImage) {
       setIsUploading(true);
+      
+      // Convert image to blob URL for local preview and base64 for transmission
       const reader = new FileReader();
       reader.onload = (e) => {
-        messageData.imageUrl = e.target?.result as string;
+        const base64Data = e.target?.result as string;
+        messageData.imageUrl = base64Data;
         messageData.fileName = selectedImage.name;
+        messageData.fileSize = selectedImage.size;
+        messageData.fileType = selectedImage.type;
+        
         socket.emit('send-message', messageData);
         setIsUploading(false);
         clearImageSelection();
+      };
+      reader.onerror = () => {
+        console.error('Error reading file');
+        setIsUploading(false);
+        alert('Error reading image file. Please try again.');
       };
       reader.readAsDataURL(selectedImage);
     } else {
@@ -986,6 +1001,15 @@ function App() {
         </div>
       )}
 
+      {/* Image Zoom Modal */}
+      {zoomedImage && (
+        <ImageZoom
+          imageUrl={zoomedImage.url}
+          fileName={zoomedImage.fileName}
+          onClose={() => setZoomedImage(null)}
+        />
+      )}
+
       {/* Chat Area */}
       <div className="flex-1 flex flex-col max-w-4xl mx-auto w-full">
         {/* Messages */}
@@ -1061,12 +1085,23 @@ function App() {
                         <img 
                           src={message.imageUrl} 
                           alt={message.fileName || 'Shared image'}
-                          className="max-w-full h-auto rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
+                          className="max-w-full h-auto rounded-lg cursor-pointer hover:opacity-90 transition-opacity shadow-sm"
                           style={{ maxHeight: '300px', maxWidth: '250px' }}
-                          onClick={() => window.open(message.imageUrl, '_blank')}
+                          onClick={() => setZoomedImage({ url: message.imageUrl!, fileName: message.fileName })}
+                          onError={(e) => {
+                            console.error('Error loading image:', e);
+                            (e.target as HTMLImageElement).style.display = 'none';
+                          }}
                         />
                         {message.fileName && (
-                          <p className="text-xs opacity-75">{message.fileName}</p>
+                          <div className="text-xs opacity-75">
+                            <p>{message.fileName}</p>
+                            {message.fileSize && (
+                              <p className="text-xs opacity-60">
+                                {(message.fileSize / 1024 / 1024).toFixed(2)} MB
+                              </p>
+                            )}
+                          </div>
                         )}
                       </div>
                     ) : (
