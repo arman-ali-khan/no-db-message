@@ -19,6 +19,7 @@ const users = new Map();
 // Room structure: { id, name, messages: [], users: Set() }
 // Room structure: { id, name, messages: [], users: Set(), admin: string, userList: Map() }
 // Message structure: { id, userId, username, content, timestamp, roomId, edited: boolean, editedAt?: string, replyTo?: string, hiddenFor?: Set() }
+// Message structure: { id, userId, username, content, timestamp, roomId, edited: boolean, editedAt?: string, replyTo?: string, hiddenFor?: Set(), type?: 'text' | 'image', imageUrl?: string, fileName?: string }
 // UserList structure: Map<socketId, { username, joinedAt }>
 
 io.on('connection', (socket) => {
@@ -115,7 +116,10 @@ io.on('connection', (socket) => {
       timestamp: new Date().toISOString(),
       roomId: user.roomId,
       edited: false,
-      replyTo: data.replyTo || null
+      replyTo: data.replyTo || null,
+      type: data.type || 'text',
+      imageUrl: data.imageUrl || null,
+      fileName: data.fileName || null
     };
 
     room.messages.push(message);

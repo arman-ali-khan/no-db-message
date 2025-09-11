@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { Send, Users, MessageCircle, Plus, LogIn, User, Edit3, Trash2, Reply, Check, X, MoreVertical, UserX, History, Clock, Info, Share2, Crown, UserMinus, Copy, CheckCircle } from 'lucide-react';
+import { Send, Users, MessageCircle, Plus, LogIn, User, Edit3, Trash2, Reply, Check, X, MoreVertical, UserX, History, Clock, Info, Share2, Crown, UserMinus, Copy, CheckCircle, Image, Paperclip } from 'lucide-react';
 
 interface Message {
   id: string;
@@ -12,6 +12,9 @@ interface Message {
   edited?: boolean;
   editedAt?: string;
   replyTo?: string;
+  type?: 'text' | 'image';
+  imageUrl?: string;
+  fileName?: string;
 }
 
 interface User {
@@ -31,6 +34,7 @@ interface StoredRoom {
   name: string;
   createdAt: string;
   type: 'created' | 'joined';
+  adminId?: string;
 }
 
 function App() {
@@ -55,14 +59,21 @@ function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [roomUsers, setRoomUsers] = useState<RoomUser[]>([]);
   const [shareMessage, setShareMessage] = useState('');
+  const [showShareDialog, setShowShareDialog] = useState(false);
+  const [storedAdmins, setStoredAdmins] = useState<Map<string, string>>(new Map());
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const typingTimeoutRef = useRef<NodeJS.Timeout>();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load data from localStorage on component mount
   useEffect(() => {
     const savedUsername = localStorage.getItem('chatapp-username');
     const savedRooms = localStorage.getItem('chatapp-rooms');
+    const savedAdmins = localStorage.getItem('chatapp-admins');
     
     if (savedUsername) {
       setUsername(savedUsername);
@@ -73,6 +84,15 @@ function App() {
         setStoredRooms(JSON.parse(savedRooms));
       } catch (error) {
         console.error('Error parsing stored rooms:', error);
+      }
+    }
+    
+    if (savedAdmins) {
+      try {
+        const adminsArray = JSON.parse(savedAdmins);
+        setStoredAdmins(new Map(adminsArray));
+      } catch (error) {
+        console.error('Error parsing stored admins:', error);
       }
     }
   }, []);
@@ -89,13 +109,26 @@ function App() {
     localStorage.setItem('chatapp-rooms', JSON.stringify(storedRooms));
   }, [storedRooms]);
 
+  // Save admins to localStorage whenever storedAdmins changes
+  useEffect(() => {
+    localStorage.setItem('chatapp-admins', JSON.stringify(Array.from(storedAdmins.entries())));
+  }, [storedAdmins]);
+
+  const updateAdminInStorage = (roomId: string, adminId: string) => {
+    setStoredAdmins(prev => new Map(prev.set(roomId, adminId)));
+    setStoredRooms(prev => prev.map(room => 
+      room.id === roomId ? { ...room, adminId } : room
+    ));
+  };
+
   const addRoomToStorage = (room: { id: string; name: string; type: 'created' | 'joined' }) => {
     setStoredRooms(prev => {
       // Remove existing room with same ID to avoid duplicates
       const filtered = prev.filter(r => r.id !== room.id);
       return [...filtered, {
         ...room,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        adminId: room.type === 'created' ? socket?.id : storedAdmins.get(room.id)
       }];
     });
   };
@@ -120,6 +153,7 @@ function App() {
 
     newSocket.on('room-created', (data) => {
       setRoomId(data.roomId);
+      updateAdminInStorage(data.roomId, newSocket.id);
       addRoomToStorage({
         id: data.roomId,
         name: data.roomName,
@@ -136,6 +170,7 @@ function App() {
       setUserCount(data.userCount);
       setIsAdmin(data.isAdmin);
       setRoomUsers(data.userList || []);
+      updateAdminInStorage(data.roomId, data.userList?.find(u => u.isAdmin)?.id || '');
       addRoomToStorage({
         id: data.roomId,
         name: data.roomName,
@@ -190,6 +225,7 @@ function App() {
 
     newSocket.on('admin-changed', (data) => {
       setIsAdmin(data.newAdminId === socket?.id);
+      updateAdminInStorage(roomId, data.newAdminId);
       setRoomUsers(prev => prev.map(user => ({
         ...user,
         isAdmin: user.id === data.newAdminId
@@ -200,6 +236,10 @@ function App() {
       setUserCount(data.userCount);
       setIsAdmin(data.isAdmin);
       setRoomUsers(data.userList || []);
+      const currentAdmin = data.userList?.find(u => u.isAdmin);
+      if (currentAdmin) {
+        updateAdminInStorage(data.roomId, currentAdmin.id);
+      }
     });
 
     newSocket.on('user-typing', (data) => {
@@ -251,14 +291,31 @@ function App() {
 
   const sendMessage = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!socket || !messageInput.trim()) return;
+    if (!socket || (!messageInput.trim() && !selectedImage)) return;
 
-    const messageData: any = { message: messageInput.trim() };
+    const messageData: any = { 
+      message: messageInput.trim() || (selectedImage ? `Shared an image: ${selectedImage.name}` : ''),
+      type: selectedImage ? 'image' : 'text'
+    };
+    
     if (replyingTo) {
       messageData.replyTo = replyingTo.id;
     }
 
-    socket.emit('send-message', messageData);
+    if (selectedImage) {
+      setIsUploading(true);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        messageData.imageUrl = e.target?.result as string;
+        messageData.fileName = selectedImage.name;
+        socket.emit('send-message', messageData);
+        setIsUploading(false);
+        clearImageSelection();
+      };
+      reader.readAsDataURL(selectedImage);
+    } else {
+      socket.emit('send-message', messageData);
+    }
     setMessageInput('');
     setReplyingTo(null);
     
@@ -331,6 +388,38 @@ function App() {
     }, 2000);
   };
 
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      // Check file size (limit to 5MB)
+      if (file.size > 5 * 1024 * 1024) {
+        alert('Image size must be less than 5MB');
+        return;
+      }
+      
+      setSelectedImage(file);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setImagePreview(e.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+    } else {
+      alert('Please select a valid image file');
+    }
+  };
+
+  const clearImageSelection = () => {
+    setSelectedImage(null);
+    setImagePreview(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const triggerImageSelect = () => {
+    fileInputRef.current?.click();
+  };
+
   const leaveRoom = () => {
     setCurrentView('home');
     setMessages([]);
@@ -341,6 +430,7 @@ function App() {
     setShowRoomInfo(false);
     setIsAdmin(false);
     setRoomUsers([]);
+    clearImageSelection();
   };
 
   const formatTime = (timestamp: string) => {
@@ -363,7 +453,9 @@ function App() {
 
   const clearAllRooms = () => {
     setStoredRooms([]);
+    setStoredAdmins(new Map());
     localStorage.removeItem('chatapp-rooms');
+    localStorage.removeItem('chatapp-admins');
   };
 
   const getRoomInfo = () => {
@@ -383,19 +475,35 @@ function App() {
   };
 
   const shareRoom = () => {
+    setShowShareDialog(true);
+  };
+  // Rooms management view
+  const handleNativeShare = async () => {
     const shareText = `Join my chat room!\nRoom ID: ${roomId}\nRoom Name: ${roomName}`;
-    if (navigator.share) {
-      navigator.share({
+    try {
+      await navigator.share({
         title: `Join ${roomName}`,
-        text: shareText
+        text: shareText,
+        url: window.location.href
       });
-    } else {
+      setShowShareDialog(false);
+    } catch (error) {
+      // If native share fails, fall back to clipboard
       navigator.clipboard.writeText(shareText);
       setShareMessage('Room details copied to clipboard!');
       setTimeout(() => setShareMessage(''), 3000);
+      setShowShareDialog(false);
     }
   };
-  // Rooms management view
+
+  const handleCopyShare = () => {
+    const shareText = `Join my chat room!\nRoom ID: ${roomId}\nRoom Name: ${roomName}`;
+    navigator.clipboard.writeText(shareText);
+    setShareMessage('Room details copied to clipboard!');
+    setTimeout(() => setShareMessage(''), 3000);
+    setShowShareDialog(false);
+  };
+
   if (currentView === 'rooms') {
     const createdRooms = storedRooms.filter(room => room.type === 'created');
     const joinedRooms = storedRooms.filter(room => room.type === 'joined');
@@ -439,6 +547,12 @@ function App() {
                       <div className="flex-1">
                         <h3 className="font-medium text-gray-800">{room.name}</h3>
                         <p className="text-sm text-gray-600 font-mono">ID: {room.id}</p>
+                        {room.adminId && (
+                          <p className="text-xs text-green-600 flex items-center">
+                            <Crown className="w-3 h-3 mr-1" />
+                            Admin room
+                          </p>
+                        )}
                         <p className="text-xs text-gray-500">Created {formatDate(room.createdAt)}</p>
                       </div>
                       <div className="flex space-x-2">
@@ -491,6 +605,12 @@ function App() {
                       <div className="flex-1">
                         <h3 className="font-medium text-gray-800">{room.name}</h3>
                         <p className="text-sm text-gray-600 font-mono">ID: {room.id}</p>
+                        {room.adminId && storedAdmins.get(room.id) === socket?.id && (
+                          <p className="text-xs text-green-600 flex items-center">
+                            <Crown className="w-3 h-3 mr-1" />
+                            You're admin
+                          </p>
+                        )}
                         <p className="text-xs text-gray-500">Joined {formatDate(room.createdAt)}</p>
                       </div>
                       <div className="flex space-x-2">
@@ -748,12 +868,12 @@ function App() {
             </div>
 
             {/* Users Section */}
-            <div className="p-4">
+            <div className="p-4 overflow-y-auto max-h-64">
               <h3 className="text-lg font-semibold text-gray-800 mb-3 flex items-center">
                 <Users className="w-5 h-5 mr-2 text-green-600" />
                 Users ({userCount})
               </h3>
-              <div className="max-h-64 overflow-y-auto space-y-2">
+              <div className="space-y-2">
                 {roomUsers.map((user) => (
                   <div
                     key={user.id}
@@ -811,6 +931,56 @@ function App() {
                   </p>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Share Dialog */}
+      {showShareDialog && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm">
+            <div className="p-6">
+              <div className="text-center mb-6">
+                <Share2 className="w-12 h-12 text-blue-600 mx-auto mb-3" />
+                <h3 className="text-xl font-bold text-gray-800 mb-2">Share Room</h3>
+                <p className="text-gray-600 text-sm">Choose how to share this room</p>
+              </div>
+
+              <div className="space-y-3">
+                {navigator.share && (
+                  <button
+                    onClick={handleNativeShare}
+                    className="w-full bg-gradient-to-r from-blue-600 to-purple-600 text-white py-3 px-4 rounded-lg hover:from-blue-700 hover:to-purple-700 transition-all duration-200 flex items-center justify-center space-x-2"
+                  >
+                    <Share2 className="w-5 h-5" />
+                    <span>Share via System</span>
+                  </button>
+                )}
+                
+                <button
+                  onClick={handleCopyShare}
+                  className="w-full bg-gray-100 text-gray-700 py-3 px-4 rounded-lg hover:bg-gray-200 transition-all duration-200 flex items-center justify-center space-x-2"
+                >
+                  <Copy className="w-5 h-5" />
+                  <span>Copy to Clipboard</span>
+                </button>
+
+                <div className="bg-gray-50 rounded-lg p-4 text-center">
+                  <p className="text-sm text-gray-600 mb-2">Room Details:</p>
+                  <p className="font-semibold text-gray-800">{roomName}</p>
+                  <p className="font-mono text-sm text-gray-600">ID: {roomId}</p>
+                </div>
+              </div>
+
+              <div className="flex justify-center mt-6">
+                <button
+                  onClick={() => setShowShareDialog(false)}
+                  className="px-6 py-2 text-gray-600 hover:text-gray-800 transition-colors"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -886,7 +1056,22 @@ function App() {
                   </div>
                 ) : (
                   <>
-                    <p className="text-sm leading-relaxed">{message.content}</p>
+                    {message.type === 'image' && message.imageUrl ? (
+                      <div className="space-y-2">
+                        <img 
+                          src={message.imageUrl} 
+                          alt={message.fileName || 'Shared image'}
+                          className="max-w-full h-auto rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
+                          style={{ maxHeight: '300px', maxWidth: '250px' }}
+                          onClick={() => window.open(message.imageUrl, '_blank')}
+                        />
+                        {message.fileName && (
+                          <p className="text-xs opacity-75">{message.fileName}</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-sm leading-relaxed">{message.content}</p>
+                    )}
                     <div className="flex items-center justify-between mt-1">
                       <span className={`text-xs ${
                         message.userId === socket?.id ? 'text-blue-100' : 'text-gray-500'
@@ -912,7 +1097,7 @@ function App() {
                     >
                       <Reply className="w-3 h-3" />
                     </button>
-                    {message.userId === socket?.id && (
+                    {message.userId === socket?.id && message.type !== 'image' && (
                       <div className="flex space-x-1">
                         <button
                           onClick={() => startEdit(message)}
@@ -981,6 +1166,35 @@ function App() {
 
         {/* Message Input */}
         <div className="p-4 bg-white border-t border-gray-200">
+          {/* Image Preview */}
+          {imagePreview && (
+            <div className="mb-3 p-3 bg-gray-50 rounded-lg border">
+              <div className="flex items-start justify-between">
+                <div className="flex items-start space-x-3">
+                  <img 
+                    src={imagePreview} 
+                    alt="Preview" 
+                    className="w-16 h-16 object-cover rounded-lg"
+                  />
+                  <div>
+                    <p className="text-sm font-medium text-gray-700">
+                      {selectedImage?.name}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {selectedImage && (selectedImage.size / 1024 / 1024).toFixed(2)} MB
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={clearImageSelection}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Reply indicator */}
           {replyingTo && (
             <div className="mb-3 p-3 bg-gray-50 rounded-lg border-l-4 border-blue-500">
@@ -1002,18 +1216,43 @@ function App() {
 
           <form onSubmit={sendMessage} className="flex items-center space-x-2">
             <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageSelect}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={triggerImageSelect}
+              className="p-3 text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-all duration-200"
+              title="Attach image"
+            >
+              <Image className="w-5 h-5" />
+            </button>
+            <input
               type="text"
               value={messageInput}
               onChange={(e) => handleTyping(e.target.value)}
-              placeholder={replyingTo ? `Reply to ${replyingTo.username}...` : "Type your message..."}
+              placeholder={
+                selectedImage 
+                  ? "Add a caption (optional)..." 
+                  : replyingTo 
+                    ? `Reply to ${replyingTo.username}...` 
+                    : "Type your message..."
+              }
               className="flex-1 px-4 py-3 border border-gray-300 rounded-full focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-200"
             />
             <button
               type="submit"
-              disabled={!messageInput.trim()}
-              className="p-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full hover:from-blue-700 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200"
+              disabled={!messageInput.trim() && !selectedImage || isUploading}
+              className="p-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-full hover:from-blue-700 hover:to-purple-700 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 relative"
             >
-              <Send className="w-5 h-5" />
+              {isUploading ? (
+                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              ) : (
+                <Send className="w-5 h-5" />
+              )}
             </button>
           </form>
         </div>
