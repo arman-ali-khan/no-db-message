@@ -88,7 +88,7 @@ function App() {
   useEffect(() => {
     if (!username) return;
 
-    const newSocket = io('http://localhost:3001');
+    const newSocket = io(import.meta.env.VITE_SERVER_URL || 'http://localhost:3001');
     setSocket(newSocket);
 
     newSocket.on('connect', () => {
@@ -475,17 +475,19 @@ function App() {
               {messages.map((msg) => {
                 const replyMessage = msg.replyTo ? findReplyMessage(msg.replyTo) : null;
                 const isOwnMessage = msg.userId === socket?.id;
+                const isOwnPersistentMessage = msg.persistentUserId && socket && users.get(socket.id)?.persistentUserId === msg.persistentUserId;
+                const isMyMessage = isOwnMessage || isOwnPersistentMessage;
                 
                 return (
-                  <div key={msg.id} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
+                  <div key={msg.id} className={`flex ${isMyMessage ? 'justify-end' : 'justify-start'}`}>
                     <div className={`max-w-[75%] sm:max-w-xs lg:max-w-md px-3 sm:px-4 py-2 rounded-lg ${
-                      isOwnMessage 
+                      isMyMessage 
                         ? 'bg-blue-600 text-white' 
                         : 'bg-white text-gray-800 border'
                     }`}>
                       {replyMessage && (
                         <div className={`text-xs mb-2 p-1 sm:p-2 rounded border-l-2 ${
-                          isOwnMessage 
+                          isMyMessage 
                             ? 'bg-blue-500 border-blue-300' 
                             : 'bg-gray-100 border-gray-300'
                         }`}>
@@ -496,12 +498,12 @@ function App() {
                       
                       <div className="flex items-start justify-between mb-1 gap-2">
                         <span className={`text-xs font-semibold ${
-                          isOwnMessage ? 'text-blue-100' : 'text-gray-600'
+                          isMyMessage ? 'text-blue-100' : 'text-gray-600'
                         } truncate flex-1`}>
                           {msg.username}
                         </span>
                         <span className={`text-xs whitespace-nowrap ${
-                          isOwnMessage ? 'text-blue-100' : 'text-gray-500'
+                          isMyMessage ? 'text-blue-100' : 'text-gray-500'
                         }`}>
                           {formatTime(msg.timestamp)}
                           {msg.edited && ' (edited)'}
@@ -519,7 +521,7 @@ function App() {
                           />
                           {msg.fileName && (
                             <div className={`text-xs mt-1 ${
-                              isOwnMessage ? 'text-blue-100' : 'text-gray-600'
+                              isMyMessage ? 'text-blue-100' : 'text-gray-600'
                             }`}>
                               {msg.fileName}
                               {msg.fileSize && ` (${formatFileSize(msg.fileSize)})`}
@@ -530,7 +532,7 @@ function App() {
                         <p className="text-sm break-words">{msg.content}</p>
                       )}
                       
-                      {isOwnMessage && (
+                      {isMyMessage && (
                         <div className="flex items-center space-x-1 sm:space-x-2 mt-2 flex-wrap">
                           <button
                             onClick={() => setReplyingTo(msg)}
@@ -563,7 +565,7 @@ function App() {
                         </div>
                       )}
                       
-                      {!isOwnMessage && (
+                      {!isMyMessage && (
                         <div className="flex items-center space-x-1 sm:space-x-2 mt-2">
                           <button
                             onClick={() => setReplyingTo(msg)}
