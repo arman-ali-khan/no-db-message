@@ -94,55 +94,55 @@ export const ImageZoom: React.FC<ImageZoomProps> = ({ imageUrl, fileName, onClos
   return (
     <div className="fixed inset-0 bg-black bg-opacity-90 z-50 flex items-center justify-center">
       {/* Controls */}
-      <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-10">
-        <div className="flex items-center space-x-2">
+      <div className="absolute top-2 sm:top-4 left-2 sm:left-4 right-2 sm:right-4 flex justify-between items-center z-10">
+        <div className="flex items-center space-x-1 sm:space-x-2">
           <button
             onClick={handleZoomOut}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-2 rounded-lg transition-colors"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-1.5 sm:p-2 rounded-lg transition-colors"
             title="Zoom Out"
           >
-            <ZoomOut className="w-5 h-5" />
+            <ZoomOut className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <button
             onClick={handleZoomIn}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-2 rounded-lg transition-colors"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-1.5 sm:p-2 rounded-lg transition-colors"
             title="Zoom In"
           >
-            <ZoomIn className="w-5 h-5" />
+            <ZoomIn className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <button
             onClick={handleRotate}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-2 rounded-lg transition-colors"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-1.5 sm:p-2 rounded-lg transition-colors"
             title="Rotate"
           >
-            <RotateCw className="w-5 h-5" />
+            <RotateCw className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <button
             onClick={handleDownload}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-2 rounded-lg transition-colors"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-1.5 sm:p-2 rounded-lg transition-colors"
             title="Download"
           >
-            <Download className="w-5 h-5" />
+            <Download className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
           <button
             onClick={resetView}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-3 py-2 rounded-lg transition-colors text-sm"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg transition-colors text-xs sm:text-sm"
             title="Reset View"
           >
             Reset
           </button>
         </div>
         
-        <div className="flex items-center space-x-2">
-          <span className="text-white text-sm bg-black bg-opacity-50 px-2 py-1 rounded">
+        <div className="flex items-center space-x-1 sm:space-x-2">
+          <span className="text-white text-xs sm:text-sm bg-black bg-opacity-50 px-1.5 sm:px-2 py-1 rounded">
             {Math.round(scale * 100)}%
           </span>
           <button
             onClick={onClose}
-            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-2 rounded-lg transition-colors"
+            className="bg-white bg-opacity-20 hover:bg-opacity-30 text-white p-1.5 sm:p-2 rounded-lg transition-colors"
             title="Close"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
         </div>
       </div>
@@ -174,10 +174,11 @@ export const ImageZoom: React.FC<ImageZoomProps> = ({ imageUrl, fileName, onClos
       </div>
 
       {/* Instructions */}
-      <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 text-white text-sm bg-black bg-opacity-50 px-4 py-2 rounded-lg">
+      <div className="absolute bottom-2 sm:bottom-4 left-1/2 transform -translate-x-1/2 text-white text-xs sm:text-sm bg-black bg-opacity-50 px-3 sm:px-4 py-2 rounded-lg mx-2">
         <div className="text-center">
-          <div>Scroll to zoom • Drag to pan • ESC to close</div>
-          {fileName && <div className="text-xs opacity-75 mt-1">{fileName}</div>}
+          <div className="hidden sm:block">Scroll to zoom • Drag to pan • ESC to close</div>
+          <div className="sm:hidden">Pinch to zoom • ESC to close</div>
+          {fileName && <div className="text-xs opacity-75 mt-1 truncate max-w-xs">{fileName}</div>}
         </div>
       </div>
     </div>
